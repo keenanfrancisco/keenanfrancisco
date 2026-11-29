@@ -1,0 +1,4 @@
+sources/
+SOURCES.md
+__pycache__/
+*.pyc

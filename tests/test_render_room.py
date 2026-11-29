@@ -1,0 +1,160 @@
+import json
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import scripts.render_room as render_room
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURE_PATH = ROOT / "tests" / "fixture.json"
+
+
+class RenderRoomTests(unittest.TestCase):
+    def setUp(self):
+        self.fixture = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+
+    def test_fixture_render_is_well_formed_svg(self):
+        weather, commits, languages = render_room.get_inputs(self.fixture)
+        root = ET.fromstring(render_room.render_svg(weather, commits, languages, "2026-11-28 00:00 UTC"))
+        self.assertEqual(root.attrib["viewBox"], "0 0 840 360")
+        self.assertIn("HB 64°F", "".join(root.itertext()))
+
+    def test_commits_exclude_job_board_and_forks_and_merge_newest_first(self):
+        weather, commits, _ = render_room.get_inputs(self.fixture)
+        self.assertEqual(commits[0], render_room.shorten_message("project-two > Ship newest improvement"))
+        self.assertTrue(commits[1].startswith("project-one > "))
+        self.assertTrue(commits[1].endswith("…"))
+        self.assertTrue(commits[2].startswith("project-three > "))
+        self.assertTrue(commits[2].endswith("…"))
+        self.assertTrue(all(len(message) <= render_room.SCREEN_CHARS for message in commits))
+        self.assertNotIn("job-board", " ".join(commits))
+        self.assertNotIn("borrowed-fork", " ".join(commits))
+        self.assertNotIn("private-project", " ".join(commits))
+
+    def test_missing_and_failed_repo_commit_fetches_are_skipped(self):
+        repos = [
+            {"name": "missing", "fork": False, "private": False},
+            {"name": "failed", "fork": False, "private": False},
+            {"name": "valid", "fork": False, "private": False},
+        ]
+        mapped = {"valid": [{"commit": {"committer": {"date": "2026-11-28T18:00:00Z"},
+                                            "message": "Keep this commit"}}]}
+        self.assertEqual(render_room.gather_commits(repos, mapped), ["valid > Keep this commit"])
+
+        def fetch(url, headers=None):
+            if "/valid/commits?" in url:
+                return mapped["valid"]
+            raise RuntimeError("repo unavailable")
+
+        with patch.object(render_room, "fetch_json", side_effect=fetch):
+            self.assertEqual(render_room.gather_commits(repos), ["valid > Keep this commit"])
+
+    def test_nws_temperature_description_and_daylight_are_parsed(self):
+        weather = render_room.gather_weather({"nws": {"properties": {
+            "temperature": {"value": 20}, "textDescription": "Mostly Cloudy",
+            "icon": "https://api.weather.gov/icons/land/day/cloudy",
+        }}})
+        self.assertEqual(weather, {"temperature": 68, "kind": "cloudy", "is_day": True})
+
+    def test_nws_request_uses_required_user_agent_and_timeout(self):
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps(
+            self.fixture["weather"]["nws"]
+        ).encode("utf-8")
+        with patch.object(render_room.urllib.request, "urlopen", return_value=response) as urlopen:
+            render_room.gather_weather()
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, render_room.NWS_URL)
+        self.assertEqual(request.get_header("User-agent"), "keenanfrancisco-profile-room")
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 10)
+
+    def test_nws_description_keywords_map_to_weather_styles(self):
+        cases = {
+            "Thunderstorms": "storm", "Light drizzle": "rain", "Hazy mist": "fog",
+            "Overcast": "cloudy", "Sunny": "clear",
+        }
+        for description, expected in cases.items():
+            with self.subTest(description=description):
+                weather = render_room.gather_weather({"nws": {"properties": {
+                    "temperature": {"value": 10}, "textDescription": description, "icon": "/night/clear",
+                }}})
+                self.assertEqual(weather["kind"], expected)
+                self.assertFalse(weather["is_day"])
+
+    def test_open_meteo_weather_codes_map_to_all_styles(self):
+        cases = {0: "clear", 3: "cloudy", 45: "fog", 61: "rain", 95: "storm"}
+        for code, expected in cases.items():
+            with self.subTest(code=code):
+                weather = render_room.open_meteo_weather({
+                    "temperature_2m": 64.4, "weather_code": code, "is_day": 1,
+                })
+                self.assertEqual(weather["kind"], expected)
+
+    def test_null_nws_temperature_falls_back_to_open_meteo(self):
+        weather = render_room.gather_weather({
+            "nws": {"properties": {"temperature": {"value": None}, "textDescription": "Rain", "icon": "/night/rain"}},
+            "open_meteo": self.fixture["weather"]["open_meteo"],
+        })
+        self.assertEqual(weather, {"temperature": 64, "kind": "cloudy", "is_day": True})
+
+    def test_failed_nws_request_falls_back_to_open_meteo(self):
+        def fetch(url, headers=None):
+            if url == render_room.NWS_URL:
+                raise RuntimeError("NWS unavailable")
+            return {"current": {"temperature_2m": 52.6, "weather_code": 61, "is_day": 1}}
+
+        with patch.object(render_room, "fetch_json", side_effect=fetch):
+            weather = render_room.gather_weather()
+        self.assertEqual(weather, {"temperature": 53, "kind": "rain", "is_day": True})
+
+    def test_both_weather_sources_failing_shows_unknown_temperature(self):
+        with patch.object(render_room, "fetch_json", side_effect=RuntimeError("offline")):
+            weather, commits, languages = render_room.get_inputs()
+        svg = render_room.render_svg(weather, commits, languages, "2026-11-28 00:00 UTC")
+        self.assertIsNone(weather["temperature"])
+        self.assertIn("HB --°F", svg)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "fallback.svg"
+            output.write_text(svg, encoding="utf-8")
+            self.assertEqual(ET.parse(output).getroot().tag, "{http://www.w3.org/2000/svg}svg")
+            self.assertIn("shipping quietly", output.read_text(encoding="utf-8"))
+
+    def test_untrusted_commit_text_is_escaped(self):
+        svg = render_room.render_svg(render_room.gather_weather(self.fixture["weather"]),
+                                     ['<script>&"\''], [], "2026-11-28 00:00 UTC")
+        self.assertIn("&lt;script&gt;&amp;&quot;&#x27;", svg)
+        ET.fromstring(svg)
+
+    def test_languages_are_deduped_ranked_and_capped(self):
+        languages = render_room.gather_languages(self.fixture["repos"])
+        self.assertEqual(languages, ["Python", "TypeScript", "Swift", "HTML", "Shell", "CSS"])
+        self.assertNotIn("Go", render_room.gather_languages([self.fixture["repos"][-1]]))
+
+    def test_long_commit_message_is_truncated_to_screen_width(self):
+        shortened = render_room.shorten_message("A" * 60)
+        self.assertEqual(len(shortened), render_room.SCREEN_CHARS)
+        self.assertTrue(shortened.endswith("…"))
+
+    def test_single_commit_is_spaced_for_a_clean_scroll_loop(self):
+        svg = render_room.render_svg({"temperature": 64, "kind": "clear", "is_day": True},
+                                    ["One commit"], [], "2026-11-28 00:00 UTC")
+        root = ET.fromstring(svg)
+        ns = {"s": "http://www.w3.org/2000/svg"}
+        scroll = root.find('.//s:g[@class="commit-scroll"]', ns)
+        texts = scroll.findall("s:text", ns)
+        self.assertEqual([node.text for node in texts], ["One commit", "One commit"])
+        self.assertGreaterEqual(abs(int(texts[1].attrib["y"]) - int(texts[0].attrib["y"])), 80)
+
+    def test_shelf_pads_to_five_spines(self):
+        fragment = render_room.draw_shelf(["Python"])
+        root = ET.fromstring(f'<svg xmlns="http://www.w3.org/2000/svg">{fragment}</svg>')
+        fills = [node.attrib["fill"] for node in root.findall(".//{http://www.w3.org/2000/svg}rect")]
+        book_fills = {"#4b9cdb", "#667080", "#806957", "#6e746c", "#756854"}
+        self.assertEqual(sum(fill in book_fills for fill in fills), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

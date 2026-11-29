@@ -1,0 +1,60 @@
+{
+  "weather": {
+    "nws": {
+      "properties": {
+        "temperature": {"value": 17.8},
+        "textDescription": "Mostly Cloudy",
+        "icon": "https://api.weather.gov/icons/land/day/partly-cloudy?size=medium"
+      }
+    },
+    "open_meteo": {
+      "temperature_2m": 64.4,
+      "weather_code": 3,
+      "is_day": 1
+    }
+  },
+  "repos": [
+    {"name": "project-one", "fork": false, "private": false, "language": "Python"},
+    {"name": "project-two", "fork": false, "private": false, "language": "Python"},
+    {"name": "project-three", "fork": false, "private": false, "language": "TypeScript"},
+    {"name": "project-four", "fork": false, "private": false, "language": "Swift"},
+    {"name": "project-five", "fork": false, "private": false, "language": "HTML"},
+    {"name": "project-six", "fork": false, "private": false, "language": "Shell"},
+    {"name": "project-seven", "fork": false, "private": false, "language": "CSS"},
+    {"name": "job-board", "fork": false, "private": false, "language": "JavaScript"},
+    {"name": "borrowed-fork", "fork": true, "private": false, "language": "Rust"},
+    {"name": "private-project", "fork": false, "private": true, "language": "Go"}
+  ],
+  "commits": {
+    "project-one": [
+      {"commit": {"committer": {"date": "2026-11-28T18:00:00Z"}, "message": "Add a solid profile room commit"}}
+    ],
+    "project-two": [
+      {"commit": {"committer": {"date": "2026-11-28T19:00:00Z"}, "message": "Ship newest improvement\nLong details below"}}
+    ],
+    "project-three": [
+      {"commit": {"committer": {"date": "2026-11-28T17:00:00Z"}, "message": "Tune the TypeScript pipeline"}}
+    ],
+    "project-four": [
+      {"commit": {"committer": {"date": "2026-11-28T16:00:00Z"}, "message": "Polish Swift controls"}}
+    ],
+    "project-five": [
+      {"commit": {"committer": {"date": "2026-11-28T15:00:00Z"}, "message": "Update docs layout"}}
+    ],
+    "project-six": [
+      {"commit": {"committer": {"date": "2026-11-28T14:00:00Z"}, "message": "Refine shell scripts"}}
+    ],
+    "project-seven": [
+      {"commit": {"committer": {"date": "2026-11-28T13:00:00Z"}, "message": "Clean up CSS"}}
+    ],
+    "job-board": [
+      {"commit": {"committer": {"date": "2026-11-29T23:00:00Z"}, "message": "Daily job matches"}}
+    ],
+    "borrowed-fork": [
+      {"commit": {"committer": {"date": "2026-11-29T22:00:00Z"}, "message": "Fork-only commit"}}
+    ],
+    "private-project": [
+      {"commit": {"committer": {"date": "2026-11-29T21:00:00Z"}, "message": "Private-only commit"}}
+    ]
+  }
+}
