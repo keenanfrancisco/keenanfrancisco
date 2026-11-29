@@ -32,6 +32,14 @@ class RenderRoomTests(unittest.TestCase):
         self.assertTrue(all(len(message) <= render_room.SCREEN_CHARS for message in commits))
         self.assertNotIn("job-board", " ".join(commits))
         self.assertNotIn("borrowed-fork", " ".join(commits))
+
+    def test_profile_repo_own_commits_are_excluded(self):
+        repos = [{"name": "keenanfrancisco", "fork": False, "private": False},
+                 {"name": "real-project", "fork": False, "private": False}]
+        commit = lambda msg: [{"commit": {"message": msg, "committer": {"date": "2026-11-29T12:00:00Z"}}}]
+        commits = render_room.gather_commits(repos, {"keenanfrancisco": commit("Update room"),
+                                                     "real-project": commit("Real work")})
+        self.assertEqual(commits, ["real-project > Real work"])
         self.assertNotIn("private-project", " ".join(commits))
 
     def test_missing_and_failed_repo_commit_fetches_are_skipped(self):

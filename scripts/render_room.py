@@ -107,7 +107,7 @@ def gather_commits(repos: list, commit_map: dict | None = None,
     for repo in repos if isinstance(repos, list) else []:
         try:
             name = str(repo["name"])
-            if repo.get("fork") or repo.get("private") or name.lower() == "job-board":
+            if repo.get("fork") or repo.get("private") or name.lower() in ("job-board", "keenanfrancisco"):
                 continue
             if commit_map is None:
                 url = f"https://api.github.com/repos/keenanfrancisco/{quote(name, safe='')}/commits?per_page=3"
