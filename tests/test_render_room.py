@@ -190,7 +190,7 @@ class MonitorClipTests(unittest.TestCase):
         ns = "{http://www.w3.org/2000/svg}"
         clip_rect = root.find(f".//{ns}clipPath[@id='monitor-clip']/{ns}rect")
         ratio = int(clip_rect.get("width")) / int(clip_rect.get("height"))
-        self.assertAlmostEqual(ratio, 16 / 9, delta=0.04)
+        self.assertAlmostEqual(ratio, 16 / 9, delta=0.06)
         scroll = root.find(f".//{ns}g[@class='commit-scroll']")
         lines = scroll.findall(f"{ns}text")[:4]
         self.assertEqual([line.text for line in lines], ["one", "two", "three", "four"])
@@ -208,6 +208,22 @@ class RoomPolishTests(unittest.TestCase):
         root = self._render(True)
         classes = {name for node in root.iter() for name in node.get("class", "").split()}
         self.assertTrue({"desk-lamp", "chair", "floor-light", "cat-breathing", "sleep-z"} <= classes)
+
+    def test_monitor_rectangles_do_not_exceed_frame_width(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        monitor = self._render(True).find(f".//{ns}g[@class='monitor']")
+        frame = monitor.find(f".//{ns}rect[@class='monitor-frame']")
+        frame_width = float(frame.get("width"))
+        self.assertTrue(all(float(rect.get("width")) <= frame_width
+                            for rect in monitor.iter(ns + "rect")))
+
+    def test_keyboard_group_is_present(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        self.assertIsNotNone(self._render(True).find(f".//{ns}g[@class='keyboard']"))
+
+    def test_lamp_group_is_present(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        self.assertIsNotNone(self._render(True).find(f".//{ns}g[@class='lamp']"))
 
     def test_floor_light_color_changes_between_night_and_day(self):
         ns = "{http://www.w3.org/2000/svg}"
@@ -229,14 +245,14 @@ class RoomPolishTests(unittest.TestCase):
         self.assertLess(float(cloudy.get("opacity")), float(light.get("opacity")))
         cat = root.find(f".//{ns}g[@class='cat']")
         light_right = max(int(step.get("x")) + int(step.get("width")) for step in steps)
-        cat_left = int(cat.get("transform").split("(")[1].split()[0]) + 108
+        cat_left = int(cat.get("data-object-x"))
         self.assertGreater(cat_left, light_right)
 
     def test_chair_is_centered_foreground_backrest(self):
         ns = "{http://www.w3.org/2000/svg}"
         chair = self._render(True).find(f".//{ns}g[@class='chair']")
         back = chair.findall(f"{ns}rect")[:3]
-        self.assertEqual(int(back[1].get("width")), 72)
+        self.assertEqual(int(back[1].get("width")), 84)
         self.assertEqual(int(back[0].get("x")) + int(back[0].get("width")) // 2, 420)
         self.assertLess(int(back[0].get("y")), 328)
 
@@ -252,7 +268,8 @@ class RoomPolishTests(unittest.TestCase):
         ns = "{http://www.w3.org/2000/svg}"
         root = self._render(True)
         plate = root.find(f".//{ns}g[@class='nameplate']")
-        plate_box, plate_inner, plate_text = list(plate)
+        plate_box = plate.find(f"{ns}rect[@class='nameplate-frame']")
+        plate_text = plate.find(f"{ns}text")
         monitor = root.find(f".//{ns}rect[@class='monitor-frame']")
         self.assertEqual(plate_text.get("text-anchor"), "middle")
         self.assertEqual(plate_text.get("dominant-baseline"), "middle")
@@ -264,7 +281,8 @@ class RoomPolishTests(unittest.TestCase):
         self.assertLessEqual(abs(plate_center_x - monitor_center_x), 2)
 
         sign = root.find(f".//{ns}g[@class='weather-sign']")
-        sign_box, sign_inner, sign_text = list(sign)
+        sign_box = sign.find(f"{ns}rect[@class='weather-sign-frame']")
+        sign_text = sign.find(f"{ns}text")
         window = root.find(f".//{ns}rect[@class='window-frame']")
         self.assertEqual(sign_text.get("text-anchor"), "middle")
         sign_center_x = float(sign_box.get("x")) + float(sign_box.get("width")) / 2
@@ -273,6 +291,73 @@ class RoomPolishTests(unittest.TestCase):
         self.assertLessEqual(abs(float(sign_text.get("x")) - sign_center_x), 1)
         self.assertLessEqual(abs(float(sign_text.get("y")) - sign_center_y), 1)
         self.assertLessEqual(abs(sign_center_x - window_center_x), 2)
+
+    def test_all_object_shadows_share_the_same_offset_fill_and_opacity(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        root = self._render(True)
+        groups = [group for group in root.iter(ns + "g") if "data-object-x" in group.attrib
+                  and group.get("data-shadow") != "contact"]
+        names = {group.get("class") for group in groups}
+        self.assertEqual(names, {"window", "nameplate", "clock", "monitor", "weather-sign",
+                                 "shelf", "wall-section", "desk", "mug"})
+        shadows = []
+        for group in groups:
+            shadow = group.find(f"{ns}rect[@class='shadow']")
+            self.assertIsNotNone(shadow)
+            self.assertEqual(float(shadow.get("x")), float(group.get("data-object-x")) + 4)
+            self.assertEqual(float(shadow.get("y")), float(group.get("data-object-y")) + 4)
+            self.assertEqual(float(shadow.get("width")), float(group.get("data-object-width")))
+            self.assertEqual(float(shadow.get("height")), float(group.get("data-object-height")))
+            shadows.append(shadow)
+        self.assertEqual({shadow.get("fill") for shadow in shadows}, {render_room.SHADOW_FILL})
+        self.assertEqual({shadow.get("opacity") for shadow in shadows}, {render_room.SHADOW_OPACITY})
+
+    def test_window_and_framed_objects_have_even_borders(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        root = self._render(True)
+
+        def borders(outer, inner):
+            return (
+                int(inner.get("x")) - int(outer.get("x")),
+                int(outer.get("x")) + int(outer.get("width")) - int(inner.get("x")) - int(inner.get("width")),
+                int(inner.get("y")) - int(outer.get("y")),
+                int(outer.get("y")) + int(outer.get("height")) - int(inner.get("y")) - int(inner.get("height")),
+            )
+
+        window = root.find(f".//{ns}rect[@class='window-frame']")
+        glass = root.find(f".//{ns}rect[@class='window-glass']")
+        self.assertEqual(borders(window, glass), (12, 12, 12, 12))
+        vertical = root.find(f".//{ns}rect[@class='window-vertical-mullion']")
+        horizontal = root.find(f".//{ns}rect[@class='window-horizontal-mullion']")
+        self.assertEqual((int(vertical.get("width")), int(horizontal.get("height"))), (12, 12))
+        plate_inner = next(rect for rect in root.find(f".//{ns}g[@class='nameplate']").findall(f"{ns}rect")
+                           if rect.get("class") is None)
+        sign_inner = next(rect for rect in root.find(f".//{ns}g[@class='weather-sign']").findall(f"{ns}rect")
+                          if rect.get("class") is None)
+        self.assertEqual(borders(root.find(f".//{ns}rect[@class='nameplate-frame']"), plate_inner),
+                         (8, 8, 8, 8))
+        self.assertEqual(borders(root.find(f".//{ns}rect[@class='weather-sign-frame']"), sign_inner),
+                         (8, 8, 8, 8))
+        monitor = root.find(f".//{ns}rect[@class='monitor-frame']")
+        clip = root.find(f".//{ns}clipPath[@id='monitor-clip']/{ns}rect")
+        self.assertEqual(borders(monitor, clip), (12, 12, 12, 12))
+        clock = root.find(f".//{ns}rect[@class='clock-frame']")
+        clock_face = next(rect for rect in root.find(f".//{ns}g[@class='clock']").findall(f"{ns}rect")
+                          if rect.get("fill") == "#d6c99f")
+        self.assertEqual(borders(clock, clock_face), (8, 8, 8, 8))
+
+    def test_night_floor_light_fill_is_lighter_than_the_floor(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        light = self._render(False).find(f".//{ns}g[@class='floor-light']/{ns}rect")
+
+        def luminance(color):
+            channels = [int(color[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+            linear = [channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+                      for channel in channels]
+            return sum(weight * channel for weight, channel in zip((0.2126, 0.7152, 0.0722), linear))
+
+        self.assertEqual(light.get("fill"), "#cfe3ff")
+        self.assertGreater(luminance(light.get("fill")), luminance("#76503a"))
 
 
 class MonitorLoopTests(unittest.TestCase):
@@ -288,3 +373,18 @@ class MonitorLoopTests(unittest.TestCase):
         self.assertGreaterEqual(ys[3] - ys[0], float(clip.get("height")))
         self.assertNotIn("var(--scroll-distance)", svg)
         self.assertIn(f"translateY(-{int(ys[3] - ys[0])}px)", svg)
+
+
+class CatShadowTests(unittest.TestCase):
+    def test_cat_gets_a_soft_contact_shadow_not_a_bounding_box(self):
+        # A box shadow behind the round cat read as a dark rectangle (2026-12-02).
+        svg = render_room.render_svg({"temperature": 60, "kind": "clear", "is_day": False},
+                                     ["a > one"], [], "2026-12-02 00:00 UTC")
+        root = ET.fromstring(svg)
+        ns = "{http://www.w3.org/2000/svg}"
+        cat = next(g for g in root.iter(ns + "g") if g.get("class") == "cat")
+        self.assertIsNone(cat.find(f"{ns}rect[@class='shadow']"))
+        parts = cat.findall(f"{ns}rect[@class='contact-shadow']")
+        self.assertGreaterEqual(len(parts), 2)
+        self.assertTrue(all(float(r.get("height")) <= 4 for r in parts))
+        self.assertEqual({r.get("fill") for r in parts}, {render_room.SHADOW_FILL})

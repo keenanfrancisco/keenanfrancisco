@@ -172,6 +172,21 @@ def rect(x: int, y: int, w: int, h: int, fill: str, extra: str = "") -> str:
     return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}" {extra}/>'
 
 
+SHADOW_FILL = "#080e18"
+SHADOW_OPACITY = "0.35"
+
+
+def raw_rect(x: int, y: int, w: int, h: int, fill: str, extra: str = "") -> str:
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{fill}" {extra}/>'
+
+
+def shadowed_object(name: str, x: int, y: int, w: int, h: int, content: str) -> str:
+    shadow = raw_rect(x + 4, y + 4, w, h, SHADOW_FILL,
+                      f'class="shadow" opacity="{SHADOW_OPACITY}"')
+    return (f'<g class="{name}" data-object-x="{x}" data-object-y="{y}" '
+            f'data-object-width="{w}" data-object-height="{h}">{shadow}{content}</g>')
+
+
 def detail_rect(x: int, y: int, w: int, h: int, fill: str) -> str:
     """Draw a thin pixel-grid detail with a two-pixel stroke on grid-aligned origins."""
     snap = lambda value: int(round(value / 6)) * 6
@@ -204,8 +219,6 @@ def draw_lighting(weather: dict) -> str:
         '<defs>',
         '<radialGradient id="monitor-glow"><stop stop-color="#66e49a" stop-opacity=".14"/>'
         '<stop offset="1" stop-color="#66e49a" stop-opacity="0"/></radialGradient>',
-        '<radialGradient id="lamp-glow"><stop stop-color="#ffd780" stop-opacity=".12"/>'
-        '<stop offset="1" stop-color="#ffd780" stop-opacity="0"/></radialGradient>',
         '<radialGradient id="monitor-desk-glow"><stop stop-color="#66e49a" stop-opacity=".12"/>'
         '<stop offset="1" stop-color="#66e49a" stop-opacity="0"/></radialGradient>',
         '</defs>',
@@ -213,14 +226,15 @@ def draw_lighting(weather: dict) -> str:
     return ''.join([
         gradients,
         '<rect x="252" y="64" width="360" height="280" fill="url(#monitor-glow)"/>',
-        '<rect x="286" y="264" width="132" height="80" fill="url(#lamp-glow)"/>',
     ])
 
 
 def draw_floor_light(weather: dict) -> str:
     kind, is_day = weather["kind"], weather["is_day"]
-    color = "#a9d6e8" if not is_day else "#f0d59b"
-    opacity = {"clear": 0.18, "cloudy": 0.13, "fog": 0.10, "rain": 0.09, "storm": 0.07}[kind]
+    color = "#ffe8b0" if is_day else "#cfe3ff"
+    daytime_opacity = {"clear": 0.18, "cloudy": 0.14, "fog": 0.11, "rain": 0.13, "storm": 0.10}
+    nighttime_opacity = {"clear": 0.13, "cloudy": 0.12, "fog": 0.10, "rain": 0.11, "storm": 0.09}
+    opacity = (daytime_opacity if is_day else nighttime_opacity)[kind]
     steps = ''.join(rect(x, y, 84, 18, color)
                     for x, y in ((78, 354), (96, 372), (114, 390), (132, 408)))
     return f'<g class="floor-light" opacity="{opacity:.3f}">{steps}</g>'
@@ -231,88 +245,176 @@ def draw_window(weather: dict) -> str:
     sky = {"clear": "#69b6d2", "cloudy": "#718da8", "fog": "#9aa9b3", "rain": "#536d89", "storm": "#35445f"}[kind]
     if not is_day:
         sky = {"clear": "#182d54", "cloudy": "#263950", "fog": "#495765", "rain": "#1f304a", "storm": "#171f36"}[kind]
-    parts = [rect(32, 56, 224, 176, "#070d18", 'class="window-frame"'), rect(40, 64, 208, 160, "#c9a66d"),
-             rect(48, 72, 192, 144, sky)]
-    parts += [rect(48, 144, 192, 72, "#236b83"), rect(48, 174, 192, 42, "#164e70"),
-              rect(48, 144, 192, 4, "#d5ded5")]
+    frame = [raw_rect(30, 54, 222, 174, "#c9a66d", 'class="window-frame"'),
+             raw_rect(42, 66, 198, 150, sky, 'class="window-glass"'),
+             raw_rect(42, 138, 198, 78, "#236b83"),
+             raw_rect(42, 174, 198, 42, "#164e70"),
+             raw_rect(42, 138, 198, 4, "#d5ded5")]
     if kind == "clear":
-        parts += [rect(184, 84, 24, 24, "#ffd36d" if is_day else "#e3e8da")]
+        frame += [rect(184, 84, 24, 24, "#ffd36d" if is_day else "#e3e8da")]
         if not is_day:
-            parts += [rect(88, 84, 4, 4, "#e5e9df"), rect(136, 100, 4, 4, "#e5e9df"), rect(224, 76, 4, 4, "#e5e9df")]
+            frame += [rect(88, 84, 4, 4, "#e5e9df"), rect(136, 100, 4, 4, "#e5e9df"), rect(224, 76, 4, 4, "#e5e9df")]
     if kind == "cloudy":
-        parts += [rect(72, 92, 48, 16, "#d1d8d9"), rect(88, 84, 32, 24, "#d1d8d9"), rect(160, 108, 56, 16, "#c3cdd1")]
+        frame += [rect(72, 92, 48, 16, "#d1d8d9"), rect(88, 84, 32, 24, "#d1d8d9"), rect(160, 108, 56, 16, "#c3cdd1")]
     if kind == "fog":
-        parts += [rect(48, 88, 192, 8, "#c3d0d1"), rect(48, 112, 192, 8, "#d0d8d5"), rect(48, 126, 192, 8, "#a8c0c1")]
+        frame += [rect(48, 88, 192, 8, "#c3d0d1"), rect(48, 112, 192, 8, "#d0d8d5"), rect(48, 126, 192, 8, "#a8c0c1")]
     if kind in ("rain", "storm"):
         rain = ''.join(rect(x, 78 + (i % 3) * 16, 4, 14, "#a7ccdc") for i, x in enumerate(range(64, 232, 16)))
-        parts += [f'<g class="rain">{rain}</g>']
+        frame += [f'<g class="rain">{rain}</g>']
         if kind == "storm":
-            parts += [rect(144, 92, 8, 20, "#ffe28a"), rect(136, 108, 16, 8, "#ffe28a"), rect(144, 116, 8, 12, "#ffe28a")]
-    parts += [rect(128, 64, 8, 160, "#c9a66d"), rect(40, 136, 208, 8, "#c9a66d"), rect(32, 224, 224, 8, "#d9bb83")]
+            frame += [rect(144, 92, 8, 20, "#ffe28a"), rect(136, 108, 16, 8, "#ffe28a"), rect(144, 116, 8, 12, "#ffe28a")]
+    frame += [raw_rect(135, 66, 12, 150, "#c9a66d", 'class="window-vertical-mullion"'),
+              raw_rect(42, 126, 198, 12, "#c9a66d", 'class="window-horizontal-mullion"')]
     temperature = "--" if weather["temperature"] is None else weather["temperature"]
     sign = ''.join([
-        rect(96, 244, 90, 28, "#304359"), rect(102, 250, 78, 16, "#172638"),
+        raw_rect(96, 246, 90, 30, "#304359", 'class="weather-sign-frame"'),
+        raw_rect(104, 254, 74, 14, "#172638"),
         text(141, 261, f"HB {temperature}°F", 11, "#f5d98a",
              'text-anchor="middle" dominant-baseline="middle" letter-spacing="0.2px"'),
     ])
-    parts.append(f'<g class="weather-sign">{sign}</g>')
-    return "".join(parts)
+    return (shadowed_object("window", 30, 54, 222, 174, ''.join(frame)) +
+            shadowed_object("weather-sign", 96, 246, 90, 30, sign))
 
 
 def draw_nameplate() -> str:
-    plate = ''.join([rect(318, 52, 228, 40, "#c9b98f"), rect(324, 58, 216, 28, "#e4d7b3"),
+    plate = ''.join([raw_rect(318, 54, 228, 42, "#c9b98f", 'class="nameplate-frame"'),
+                     raw_rect(326, 62, 212, 26, "#e4d7b3"),
                      text(432, 75, "KEENAN FRANCISCO", 13, "#27334a",
                           'text-anchor="middle" dominant-baseline="middle" font-weight="700" letter-spacing="0.4px"')])
-    return f'<g class="nameplate">{plate}</g>'
+    return shadowed_object("nameplate", 318, 54, 228, 42, plate)
 
 
 def draw_clock() -> str:
-    return "".join([rect(568, 44, 48, 48, "#070d18"), rect(576, 52, 32, 32, "#d6c99f"),
-                    rect(588, 58, 4, 16, "#35435a"), rect(588, 70, 12, 4, "#35435a")])
+    clock = ''.join([raw_rect(568, 44, 48, 48, "#070d18", 'class="clock-frame"'),
+                     raw_rect(576, 52, 32, 32, "#d6c99f"),
+                     rect(588, 58, 4, 16, "#35435a"), rect(588, 70, 12, 4, "#35435a")])
+    return shadowed_object("clock", 568, 44, 48, 48, clock)
 
 
-SCROLL_DISTANCE = 176  # screen height (152) + one line (24); matches the scroll-up keyframe
+SCROLL_DISTANCE = 176  # screen height (144) + a 32px gap; matches the scroll-up keyframe
 
 
 def draw_desk(commits: list[str]) -> str:
     messages = commits[:4] if commits else ["shipping quietly"]
     line_spacing = 24
-    loop_distance = SCROLL_DISTANCE  # the repeat copy must start below the 152px screen
+    loop_distance = SCROLL_DISTANCE  # the repeat copy must start below the 144px screen
     line_nodes = [text(304, 128 + i * line_spacing, message, 10, "#82efab")
                   for i, message in enumerate(messages)]
     line_nodes += [text(304, 128 + loop_distance + i * line_spacing, message, 10, "#82efab")
                    for i, message in enumerate(messages)]
     lines = ''.join(line_nodes)
-    screen = (rect(288, 96, 288, 168, "#080e18", 'class="monitor-frame"') + rect(296, 104, 272, 152, "#142426") +
-              f'<defs><clipPath id="monitor-clip">{rect(296, 104, 272, 152, "#fff")}</clipPath></defs>' +
+    screen = (raw_rect(288, 96, 288, 168, "#080e18", 'class="monitor-frame"') +
+              raw_rect(300, 108, 264, 144, "#142426") +
+              f'<defs><clipPath id="monitor-clip">{raw_rect(300, 108, 264, 144, "#fff")}</clipPath></defs>' +
               f'<g clip-path="url(#monitor-clip)"><g class="commit-scroll">{lines}</g></g>' +
               rect(548, 232, 8, 12, "#82efab", 'class="cursor"'))
-    mug = "".join([rect(604, 300, 32, 28, "#c7d2d0"), rect(636, 304, 12, 16, "#c7d2d0"), rect(612, 304, 16, 16, "#724a37")])
-    return "".join([
-        rect(228, 352, 432, 10, "#342b2b", 'opacity="0.42"'),
-        rect(208, 328, 472, 16, "#966b48"), rect(216, 344, 456, 8, "#68472f"),
-        screen, rect(272, 264, 328, 8, "#39475b"), rect(408, 272, 48, 48, "#687386"),
-        rect(408, 264, 48, 8, "#8993a2"), rect(376, 320, 112, 8, "#9b704a"), mug,
-        '<rect x="286" y="312" width="132" height="48" fill="url(#lamp-glow)"/>',
+    table = ''.join([rect(208, 328, 472, 16, "#966b48"), rect(216, 344, 456, 8, "#68472f"),
+                     *[detail_rect(x, 332, 42, 2, "#a77951") for x in (228, 282, 510, 564)]])
+    stand = ''.join([
+        raw_rect(424, 264, 16, 58, "#4b586b"),
+        raw_rect(426, 264, 2, 58, "#9099a6"),
+        raw_rect(396, 322, 72, 8, "#39475b"),
+    ])
+    mug_art = ''.join([rect(604, 300, 32, 28, "#c7d2d0"), rect(636, 304, 12, 16, "#c7d2d0"),
+                       rect(612, 304, 16, 16, "#724a37")])
+    return ''.join([
+        shadowed_object("desk", 210, 330, 474, 18, table),
+        draw_lamp_beam(),
+        shadowed_object("monitor", 288, 96, 288, 168,
+                        screen + f'<g class="monitor-stand">{stand}</g>'),
+        draw_keyboard(),
+        draw_mouse(),
+        shadowed_object("mug", 606, 300, 42, 30, mug_art),
         '<rect x="348" y="316" width="168" height="36" fill="url(#monitor-desk-glow)"/>',
-        *[detail_rect(x, 332, 42, 2, "#a77951") for x in (228, 282, 510, 564)],
     ])
 
 
 def draw_chair() -> str:
-    backrest = ''.join([rect(396, 322, 48, 6, "#243146"), rect(384, 328, 72, 36, "#243146"),
-                        rect(390, 364, 60, 6, "#243146"), rect(396, 334, 48, 24, "#35445b")])
-    base = ''.join([rect(378, 370, 84, 12, "#273447"), rect(414, 382, 12, 24, "#354257"),
-                    rect(390, 406, 60, 6, "#273447")])
-    return f'<g class="chair">{backrest}{base}</g>'
+    # Office chair seen from behind, centered at x=420 in front of the desk: rounded backrest
+    # with seams, armrests, seat edge, gas-lift post, and a star base on wheels.
+    back, cushion, seam, edge = "#26344a", "#33435c", "#2a3850", "#46587a"
+    backrest = ''.join([
+        rect(390, 318, 60, 6, back),            # rounded top (first two rects: see chair test)
+        rect(378, 324, 84, 40, back),
+        rect(384, 364, 72, 4, back),            # rounded bottom
+        rect(386, 328, 68, 30, cushion),
+        raw_rect(386, 342, 68, 2, seam), raw_rect(419, 328, 2, 30, seam),
+        raw_rect(380, 326, 2, 36, edge),        # left edge highlight
+    ])
+    arms = ''.join([
+        rect(364, 348, 12, 4, "#1d2738"), rect(368, 352, 4, 16, "#1d2738"),
+        rect(464, 348, 12, 4, "#1d2738"), rect(468, 352, 4, 16, "#1d2738"),
+    ])
+    seat = ''.join([rect(370, 368, 100, 8, "#1f2a3c"), raw_rect(370, 368, 100, 2, "#3a4a63")])
+    post = ''.join([rect(416, 376, 8, 20, "#4b586b"), raw_rect(416, 376, 2, 20, "#8a95a5")])
+    base = ''.join([
+        rect(386, 396, 68, 4, "#273447"),
+        rect(376, 398, 12, 4, "#273447"), rect(452, 398, 12, 4, "#273447"),
+        rect(374, 402, 6, 6, "#121925"), rect(460, 402, 6, 6, "#121925"),
+        rect(417, 400, 6, 6, "#121925"),
+    ])
+    return f'<g class="chair">{backrest}{arms}{seat}{post}{base}</g>'
+
+
+def draw_lamp_beam() -> str:
+    # Lamp light: a soft round halo around the bulb (smooth gradient, fades to nothing) and a
+    # warm lit patch on the desk top below it. A stepped cone over the dark wall read as grey smoke.
+    halo = ('<defs><radialGradient id="bulb-glow"><stop offset="0" stop-color="#ffe7a8" stop-opacity="0.45"/>'
+            '<stop offset="1" stop-color="#ffe7a8" stop-opacity="0"/></radialGradient></defs>'
+            '<circle cx="231" cy="280" r="34" fill="url(#bulb-glow)"/>')
+    pool = ''.join([
+        raw_rect(204, 330, 56, 2, "#d9a96d"),
+        raw_rect(212, 332, 40, 2, "#c99a62"),
+    ])
+    return f'<g class="lamp-beam">{halo}{pool}</g>'
+
+
+def draw_keyboard() -> str:
+    keys = []
+    for row, y in enumerate((336, 340, 344)):
+        offset = 2 if row == 1 else 0
+        keys.extend(raw_rect(x + offset, y, 4, 2, "#8794a8")
+                    for x in range(356, 484, 8))
+    keys.append(raw_rect(388, 344, 28, 2, "#b0bbc8"))
+    body = ''.join([raw_rect(350, 334, 140, 14, "#222f43"),
+                    raw_rect(354, 336, 132, 8, "#35445a"), *keys])
+    return f'<g class="keyboard">{body}</g>'
+
+
+def draw_mouse() -> str:
+    mouse = ''.join([
+        raw_rect(504, 334, 20, 14, "#263449"),
+        raw_rect(508, 336, 12, 6, "#56657b"),
+        raw_rect(513, 336, 2, 4, "#aeb9c7"),
+    ])
+    return f'<g class="mouse">{mouse}</g>'
 
 
 def draw_lamp() -> str:
-    lamp = ''.join([rect(324, 322, 42, 6, "#554431"), rect(342, 316, 12, 6, "#d0a962"),
-                    rect(342, 310, 6, 6, "#d0a962"), rect(336, 304, 6, 6, "#d0a962"),
-                    rect(330, 298, 6, 6, "#d0a962"), rect(318, 292, 18, 6, "#d8b875"),
-                    rect(312, 292, 6, 12, "#8b7048"), rect(318, 298, 12, 6, "#f5d77d")])
-    return f'<g class="desk-lamp">{lamp}</g>'
+    # Classic desk lamp: base on the desk, lower arm up-right to a joint, upper arm back
+    # up-left to a cone shade that hangs over the desk and points down.
+    base = ''.join([
+        raw_rect(214, 324, 40, 6, "#514332"),
+        raw_rect(220, 318, 28, 6, "#79603d"),
+        raw_rect(224, 318, 16, 2, "#b18b54"),
+    ])
+    arms = ''.join([raw_rect(x, y, 6, 6, "#c99f5b") for x, y in (
+        (234, 312), (240, 306), (246, 300), (250, 294), (254, 288), (258, 282),  # lower arm
+        (250, 266), (244, 262), (238, 258),                                      # upper arm
+    )])
+    joint = ''.join([
+        raw_rect(256, 272, 12, 12, "#4e4638"),
+        raw_rect(260, 276, 4, 4, "#e2c47b"),
+    ])
+    shade = ''.join([
+        raw_rect(222, 258, 18, 6, "#a9824e"),
+        raw_rect(216, 264, 30, 6, "#c39d5b"),
+        raw_rect(210, 270, 42, 6, "#d6b472"),
+        raw_rect(224, 276, 14, 4, "#fff0ac"),
+        raw_rect(228, 276, 6, 4, "#fff8d1"),
+    ])
+    lamp = f'{base}{arms}{joint}{shade}'
+    return f'<g class="lamp"><g class="desk-lamp">{lamp}</g></g>'
 
 
 def draw_shelf(languages: list[str]) -> str:
@@ -328,7 +430,7 @@ def draw_shelf(languages: list[str]) -> str:
         top = 114 - height
         parts += [rect(x, top, 16, height, color), rect(x + 4, top + 6, 8, 4, "#e5d3a4")]
     parts.append(draw_rocket())
-    return "".join(parts)
+    return shadowed_object("shelf", 624, 114, 192, 18, "".join(parts))
 
 
 def draw_rocket() -> str:
@@ -352,7 +454,7 @@ def draw_wall_section() -> str:
     parts += [detail_rect(738, y, 36, 2, "#3e9ba7") for y in (234, 246, 258)]
     parts += [detail_rect(x, 228, 2, 36, "#3e9ba7") for x in (744, 756, 768)]
     parts += [rect(756, 246, 6, 6, "#f4d66f")]
-    return "".join(parts)
+    return shadowed_object("wall-section", 714, 186, 114, 102, "".join(parts))
 
 
 def draw_plant() -> str:
@@ -378,10 +480,13 @@ def draw_cat() -> str:
         rect(126, 408, 42, 6, "#937454"), rect(120, 402, 6, 12, "#937454"),
         rect(138, 414, 30, 6, "#937454"),
     ])
-    shadow = rect(114, 420, 84, 6, "#342b2b", 'opacity="0.34"')
-    return ('<g class="cat" transform="translate(156 0)">' + shadow +
-            f'<g class="cat-breathing">{body}</g>' +
-            text(108, 366, "z", 10, "#d7c9b6", 'class="sleep-z"') + '</g>')
+    cat_art = ('<g transform="translate(156 0)">' + f'<g class="cat-breathing">{body}</g>' +
+               text(108, 366, "z", 10, "#d7c9b6", 'class="sleep-z"') + '</g>')
+    # A round cat gets a soft contact shadow under its body (same +4,+4 direction), not a box.
+    contact = ''.join(raw_rect(x, y, w, 4, SHADOW_FILL, f'class="contact-shadow" opacity="{SHADOW_OPACITY}"')
+                      for x, y, w in ((280, 420, 76), (288, 424, 60)))
+    return (f'<g class="cat" data-shadow="contact" data-object-x="264" data-object-y="372" '
+            f'data-object-width="90" data-object-height="48">{contact}{cat_art}</g>')
 
 
 def render_svg(weather: dict, commits: list[str], languages: list[str], updated: str | None = None) -> str:
