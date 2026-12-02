@@ -1,4 +1,5 @@
 import json
+import re
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -19,7 +20,7 @@ class RenderRoomTests(unittest.TestCase):
     def test_fixture_render_is_well_formed_svg(self):
         weather, commits, languages = render_room.get_inputs(self.fixture)
         root = ET.fromstring(render_room.render_svg(weather, commits, languages, "2026-11-28 00:00 UTC"))
-        self.assertEqual(root.attrib["viewBox"], "0 0 840 360")
+        self.assertEqual(root.attrib["viewBox"], "0 0 840 440")
         self.assertIn("HB 64°F", "".join(root.itertext()))
 
     def test_commits_exclude_job_board_and_forks_and_merge_newest_first(self):
@@ -181,3 +182,109 @@ class MonitorClipTests(unittest.TestCase):
         clipped = [g for g in root.iter(ns + "g") if g.get("clip-path") == "url(#monitor-clip)"]
         self.assertEqual(len(clipped), 1)
         self.assertIn(scrolling[0], list(clipped[0]))
+
+    def test_monitor_is_near_sixteen_by_nine_and_fits_four_lines(self):
+        svg = render_room.render_svg({"temperature": 60, "kind": "clear", "is_day": True},
+                                     ["one", "two", "three", "four"], [], "2026-12-02 00:00 UTC")
+        root = ET.fromstring(svg)
+        ns = "{http://www.w3.org/2000/svg}"
+        clip_rect = root.find(f".//{ns}clipPath[@id='monitor-clip']/{ns}rect")
+        ratio = int(clip_rect.get("width")) / int(clip_rect.get("height"))
+        self.assertAlmostEqual(ratio, 16 / 9, delta=0.04)
+        scroll = root.find(f".//{ns}g[@class='commit-scroll']")
+        lines = scroll.findall(f"{ns}text")[:4]
+        self.assertEqual([line.text for line in lines], ["one", "two", "three", "four"])
+        self.assertTrue(all(int(line.get("y")) < int(clip_rect.get("y")) + int(clip_rect.get("height"))
+                            for line in lines))
+
+
+class RoomPolishTests(unittest.TestCase):
+    def _render(self, is_day, kind="clear"):
+        return ET.fromstring(render_room.render_svg(
+            {"temperature": 64, "kind": kind, "is_day": is_day}, [], [], "2026-12-02 00:00 UTC"
+        ))
+
+    def test_polish_objects_and_cat_animations_are_present(self):
+        root = self._render(True)
+        classes = {name for node in root.iter() for name in node.get("class", "").split()}
+        self.assertTrue({"desk-lamp", "chair", "floor-light", "cat-breathing", "sleep-z"} <= classes)
+
+    def test_floor_light_color_changes_between_night_and_day(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        day = self._render(True).find(f".//{ns}g[@class='floor-light']/{ns}rect").get("fill")
+        night = self._render(False).find(f".//{ns}g[@class='floor-light']/{ns}rect").get("fill")
+        self.assertNotEqual(day, night)
+
+    def test_floor_light_is_one_unstriped_shape_clear_of_the_cat(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        root = self._render(True)
+        light = root.find(f".//{ns}g[@class='floor-light']")
+        steps = light.findall(f"{ns}rect")
+        self.assertEqual(len(steps), 4)
+        self.assertEqual(len({step.get("fill") for step in steps}), 1)
+        self.assertGreaterEqual(float(light.get("opacity")), 0.12)
+        self.assertLessEqual(float(light.get("opacity")), 0.18)
+        cloudy = self._render(True, "cloudy").find(f".//{ns}g[@class='floor-light']")
+        self.assertGreaterEqual(float(cloudy.get("opacity")), 0.12)
+        self.assertLess(float(cloudy.get("opacity")), float(light.get("opacity")))
+        cat = root.find(f".//{ns}g[@class='cat']")
+        light_right = max(int(step.get("x")) + int(step.get("width")) for step in steps)
+        cat_left = int(cat.get("transform").split("(")[1].split()[0]) + 108
+        self.assertGreater(cat_left, light_right)
+
+    def test_chair_is_centered_foreground_backrest(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        chair = self._render(True).find(f".//{ns}g[@class='chair']")
+        back = chair.findall(f"{ns}rect")[:3]
+        self.assertEqual(int(back[1].get("width")), 72)
+        self.assertEqual(int(back[0].get("x")) + int(back[0].get("width")) // 2, 420)
+        self.assertLess(int(back[0].get("y")), 328)
+
+    def test_new_animations_are_disabled_for_reduced_motion(self):
+        root = self._render(True)
+        style = root.find("{http://www.w3.org/2000/svg}style").text
+        media_rule = re.search(r"@media \(prefers-reduced-motion: reduce\)\s*\{([^}]*)\}", style)
+        self.assertIsNotNone(media_rule)
+        reduced_classes = set(re.findall(r"\.([\w-]+)", media_rule.group(1)))
+        self.assertTrue({"cat-breathing", "sleep-z"} <= reduced_classes)
+
+    def test_nameplate_and_weather_sign_text_and_boxes_are_centered(self):
+        ns = "{http://www.w3.org/2000/svg}"
+        root = self._render(True)
+        plate = root.find(f".//{ns}g[@class='nameplate']")
+        plate_box, plate_inner, plate_text = list(plate)
+        monitor = root.find(f".//{ns}rect[@class='monitor-frame']")
+        self.assertEqual(plate_text.get("text-anchor"), "middle")
+        self.assertEqual(plate_text.get("dominant-baseline"), "middle")
+        plate_center_x = float(plate_box.get("x")) + float(plate_box.get("width")) / 2
+        plate_center_y = float(plate_box.get("y")) + float(plate_box.get("height")) / 2
+        monitor_center_x = float(monitor.get("x")) + float(monitor.get("width")) / 2
+        self.assertLessEqual(abs(float(plate_text.get("x")) - plate_center_x), 1)
+        self.assertLessEqual(abs(float(plate_text.get("y")) - plate_center_y), 1)
+        self.assertLessEqual(abs(plate_center_x - monitor_center_x), 2)
+
+        sign = root.find(f".//{ns}g[@class='weather-sign']")
+        sign_box, sign_inner, sign_text = list(sign)
+        window = root.find(f".//{ns}rect[@class='window-frame']")
+        self.assertEqual(sign_text.get("text-anchor"), "middle")
+        sign_center_x = float(sign_box.get("x")) + float(sign_box.get("width")) / 2
+        sign_center_y = float(sign_box.get("y")) + float(sign_box.get("height")) / 2
+        window_center_x = float(window.get("x")) + float(window.get("width")) / 2
+        self.assertLessEqual(abs(float(sign_text.get("x")) - sign_center_x), 1)
+        self.assertLessEqual(abs(float(sign_text.get("y")) - sign_center_y), 1)
+        self.assertLessEqual(abs(sign_center_x - window_center_x), 2)
+
+
+class MonitorLoopTests(unittest.TestCase):
+    def test_repeat_copy_starts_below_the_screen_and_keyframes_use_a_literal(self):
+        # With 3 commits the loop copy was 72px below the first set on a 152px screen, so both showed (2026-12-02).
+        svg = render_room.render_svg({"temperature": 60, "kind": "clear", "is_day": False},
+                                     ["a > one", "b > two", "c > three"], [], "2026-12-02 00:00 UTC")
+        root = ET.fromstring(svg)
+        ns = "{http://www.w3.org/2000/svg}"
+        group = next(g for g in root.iter(ns + "g") if "commit-scroll" in g.get("class", ""))
+        ys = [float(t.get("y")) for t in group.iter(ns + "text")]
+        clip = next(r for r in root.iter(ns + "rect") if r in list(next(root.iter(ns + "clipPath"))))
+        self.assertGreaterEqual(ys[3] - ys[0], float(clip.get("height")))
+        self.assertNotIn("var(--scroll-distance)", svg)
+        self.assertIn(f"translateY(-{int(ys[3] - ys[0])}px)", svg)

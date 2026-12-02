@@ -2,7 +2,7 @@ name: Update room
 
 on:
   schedule:
-    - cron: "0 */3 * * *"
+    - cron: "7 * * * *"
   workflow_dispatch:
 
 permissions:
