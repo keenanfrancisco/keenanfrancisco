@@ -166,3 +166,18 @@ class RenderRoomTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MonitorClipTests(unittest.TestCase):
+    def test_scrolling_group_sits_inside_a_static_clipped_group(self):
+        # The clip must not move with the scroll transform, or text escapes the screen (seen live 2026-12-01).
+        svg = render_room.render_svg({"temperature": 60, "kind": "clear", "is_day": True},
+                                     ["a > one", "b > two", "c > three"], [], "2026-12-01 00:00 UTC")
+        root = ET.fromstring(svg)
+        ns = "{http://www.w3.org/2000/svg}"
+        scrolling = [g for g in root.iter(ns + "g") if "commit-scroll" in g.get("class", "")]
+        self.assertEqual(len(scrolling), 1)
+        self.assertIsNone(scrolling[0].get("clip-path"))
+        clipped = [g for g in root.iter(ns + "g") if g.get("clip-path") == "url(#monitor-clip)"]
+        self.assertEqual(len(clipped), 1)
+        self.assertIn(scrolling[0], list(clipped[0]))

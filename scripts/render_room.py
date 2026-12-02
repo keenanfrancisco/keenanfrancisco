@@ -243,7 +243,7 @@ def draw_desk(commits: list[str]) -> str:
     lines = ''.join(line_nodes)
     screen = (rect(288, 80, 288, 96, "#080e18") + rect(296, 88, 272, 80, "#142426") +
               f'<defs><clipPath id="monitor-clip">{rect(296, 88, 272, 80, "#fff")}</clipPath></defs>' +
-              f'<g class="commit-scroll" clip-path="url(#monitor-clip)">{lines}</g>' +
+              f'<g clip-path="url(#monitor-clip)"><g class="commit-scroll">{lines}</g></g>' +
               rect(548, 144, 8, 12, "#82efab", 'class="cursor"'))
     mug = "".join([rect(604, 200, 32, 28, "#c7d2d0"), rect(636, 204, 12, 16, "#c7d2d0"), rect(612, 204, 16, 16, "#724a37")])
     return "".join([
